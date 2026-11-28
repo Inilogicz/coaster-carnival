@@ -1,14 +1,39 @@
+import { AttendeesTable, type AttendeePaymentItem, type AttendeeRow } from '@/components/admin/AttendeesTable';
 import { Pagination } from '@/components/admin/Pagination';
 import { paginate } from '@/lib/pagination';
 import Link from 'next/link';
-import { ActionButton, PageHeader, StatusBadge } from '@/components/admin/ui';
+import { PageHeader } from '@/components/admin/ui';
 import { attendeeWhere, resolveAdminEvent, type AttendeeFilters } from '@/lib/admin-queries';
 import { db } from '@/lib/db';
-import { formatDateTime, formatMoney } from '@/lib/format';
-import { cancelRegistration, recheckPayment, resendEmail } from '../actions';
+import { ticketImagePath, ticketPath } from '@/lib/ticket';
 
 const PAGE_SIZE = 50;
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+const serializePayment = (p: {
+  id: string;
+  reference: string;
+  source: 'WEBSITE' | 'EXTERNAL';
+  status: string;
+  channel: string | null;
+  amount: number;
+  currency: string;
+  paystackId: string | null;
+  gatewayMessage: string | null;
+  createdAt: Date;
+  paidAt: Date | null;
+}): AttendeePaymentItem => ({
+  id: p.id,
+  reference: p.reference,
+  source: p.source,
+  status: p.status,
+  channel: p.channel,
+  amount: p.amount,
+  currency: p.currency,
+  paystackId: p.paystackId,
+  gatewayMessage: p.gatewayMessage,
+  createdAt: p.createdAt.toISOString(),
+  paidAt: p.paidAt?.toISOString() ?? null,
+});
 
 export default async function AttendeesPage({ searchParams }: { searchParams: Promise<AttendeeFilters & { event?: string; page?: string }> }) {
   const params = await searchParams;
@@ -19,15 +44,38 @@ export default async function AttendeesPage({ searchParams }: { searchParams: Pr
   const total = await db.registration.count({ where });
   const paging = paginate(params.page, total, PAGE_SIZE);
   const { page } = paging;
-  const [rows] = await Promise.all([
-    db.registration.findMany({
-      where,
-      include: { tribe: true, ticketType: true, payments: { orderBy: { createdAt: 'desc' }, take: 3 } },
-      orderBy: [{ paidAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }],
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-  ]);
+  const rows = await db.registration.findMany({
+    where,
+    include: {
+      tribe: true,
+      ticketType: true,
+      externalReceipt: { select: { name: true } },
+      bookingParent: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          reference: true,
+          payments: { orderBy: { createdAt: 'desc' }, take: 5 },
+        },
+      },
+      bookingGuests: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          reference: true,
+          status: true,
+          tribe: { select: { name: true, colorHex: true } },
+        },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      },
+      payments: { orderBy: { createdAt: 'desc' }, take: 5 },
+    },
+    orderBy: [{ paidAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }, { id: 'desc' }],
+    skip: (page - 1) * PAGE_SIZE,
+    take: PAGE_SIZE,
+  });
 
   const qs = (overrides: Record<string, string | undefined>) => {
     const p = new URLSearchParams();
@@ -36,6 +84,50 @@ export default async function AttendeesPage({ searchParams }: { searchParams: Pr
     return `?${p.toString()}`;
   };
   const now = new Date();
+  const attendeeRows: AttendeeRow[] = rows.map((r) => ({
+    id: r.id,
+    reference: r.reference,
+    status: r.status,
+    holding: r.status === 'PENDING' && r.holdExpiresAt > now,
+    overCapacity: r.overCapacity,
+    fullName: r.fullName,
+    email: r.email,
+    phone: r.phone,
+    emergencyContact: r.emergencyContact,
+    gender: r.gender,
+    birthMonth: r.birthMonth,
+    birthDay: r.birthDay,
+    zodiacSign: r.zodiacSign,
+    zodiacElement: r.zodiacElement,
+    instagram: r.instagram,
+    amount: r.amount,
+    ticketName: r.ticketType.name,
+    ticketDescription: r.ticketType.description,
+    tribe: r.tribe ? { name: r.tribe.name, colorName: r.tribe.colorName, colorHex: r.tribe.colorHex, element: r.tribe.element } : null,
+    tribeReassigned: r.tribeReassigned,
+    holdExpiresAt: r.holdExpiresAt.toISOString(),
+    createdAt: r.createdAt.toISOString(),
+    updatedAt: r.updatedAt.toISOString(),
+    paidAt: r.paidAt?.toISOString() ?? null,
+    emailSentAt: r.emailSentAt?.toISOString() ?? null,
+    externalPaymentNote: r.externalPaymentNote,
+    approvedBy: r.approvedBy,
+    approvedAt: r.approvedAt?.toISOString() ?? null,
+    receiptName: r.externalReceipt?.name ?? null,
+    ticketUrl: r.status === 'PAID' ? ticketPath(r.reference) : null,
+    ticketImageUrl: r.status === 'PAID' ? ticketImagePath(r.reference) : null,
+    bookingParent: r.bookingParent
+      ? {
+          id: r.bookingParent.id,
+          fullName: r.bookingParent.fullName,
+          email: r.bookingParent.email,
+          reference: r.bookingParent.reference,
+          payments: r.bookingParent.payments.map(serializePayment),
+        }
+      : null,
+    bookingGuests: r.bookingGuests,
+    payments: r.payments.map(serializePayment),
+  }));
 
   return (
     <>
@@ -70,87 +162,7 @@ export default async function AttendeesPage({ searchParams }: { searchParams: Pr
         </div>
       </form>
 
-      <div className="card overflow-x-auto pb-2 lg:overflow-visible">
-        <table className="w-full min-w-[860px] text-sm">
-          <thead className="bg-slate-50 text-left text-xs text-slate-500">
-            <tr>
-              <th className="px-4 py-2.5">Guest</th>
-              <th className="px-3 py-2.5">Phone</th>
-              <th className="px-3 py-2.5">Tribe</th>
-              <th className="px-3 py-2.5">Ticket</th>
-              <th className="px-3 py-2.5">Status</th>
-              <th className="px-3 py-2.5">Date</th>
-              <th className="px-4 py-2.5"><span className="sr-only">Details</span></th>
-            </tr>
-          </thead>
-          {rows.length === 0 && (
-            <tbody><tr><td colSpan={7} className="px-4 py-10 text-center text-slate-500">No attendees match these filters.</td></tr></tbody>
-          )}
-          {rows.map((r) => {
-            const holding = r.status === 'PENDING' && r.holdExpiresAt > now;
-            return (
-              <tbody key={r.id} className="group border-t border-slate-100">
-                <tr className="align-top">
-                  <td className="px-4 py-3">
-                    <p className="font-semibold">{r.fullName}</p>
-                    <p className="text-xs text-slate-500">{r.email}</p>
-                  </td>
-                  <td className="px-3 py-3 whitespace-nowrap">{r.phone}</td>
-                  <td className="px-3 py-3">
-                    {r.tribe ? (
-                      <span className="inline-flex items-center gap-1.5">
-                        <span className="size-2.5 rounded-full" style={{ background: r.tribe.colorHex }} aria-hidden />
-                        {r.tribe.name}
-                        {r.tribeReassigned && <span title="Zodiac tribe was full" className="text-xs text-amber-700">↻</span>}
-                      </span>
-                    ) : (
-                      <span className="text-slate-400">—</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-3">{r.ticketType.name}<p className="text-xs text-slate-500">{r.amount ? formatMoney(r.amount) : 'Free'}</p></td>
-                  <td className="px-3 py-3"><StatusBadge status={r.status} holding={holding} />{r.overCapacity && <p className="mt-1 text-xs font-semibold text-rose-700">Over capacity</p>}</td>
-                  <td className="px-3 py-3 whitespace-nowrap text-xs text-slate-600">{formatDateTime(r.paidAt ?? r.createdAt)}</td>
-                  <td className="relative px-4 py-3 text-right">
-                    <details className="inline-block text-left [&[open]>summary]:text-brand">
-                      <summary className="cursor-pointer list-none text-xs font-semibold text-slate-600 underline">Details</summary>
-                      <div className="absolute right-4 z-10 mt-2 w-[min(420px,90vw)] space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-xl">
-                        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5">
-                          <dt className="text-slate-500">Reference</dt><dd className="font-mono">{r.reference}</dd>
-                          <dt className="text-slate-500">Gender</dt><dd>{r.gender}</dd>
-                          <dt className="text-slate-500">Birthday</dt><dd>{r.birthDay} {MONTHS[r.birthMonth - 1]} · {r.zodiacSign} ({r.zodiacElement})</dd>
-                          <dt className="text-slate-500">Emergency</dt><dd>{r.emergencyContact}</dd>
-                          <dt className="text-slate-500">Instagram</dt><dd>{r.instagram ?? '—'}</dd>
-                          <dt className="text-slate-500">Registered</dt><dd>{formatDateTime(r.createdAt)}</dd>
-                          {r.externalPaymentNote && <><dt className="text-slate-500">External payment</dt><dd>{r.externalPaymentNote}</dd><dt className="text-slate-500">Approved by</dt><dd>{r.approvedBy ?? 'Awaiting review'} {r.approvedAt ? formatDateTime(r.approvedAt) : ''}</dd></>}
-                          <dt className="text-slate-500">Paid</dt><dd>{formatDateTime(r.paidAt)}</dd>
-                          <dt className="text-slate-500">Email</dt><dd>{r.emailSentAt ? `Sent ${formatDateTime(r.emailSentAt)}` : r.status === 'PAID' ? 'Not sent' : '—'}</dd>
-                        </dl>
-                        {r.payments.length > 0 && (
-                          <div>
-                            <p className="label">Payment attempts</p>
-                            <ul className="space-y-1 text-xs">
-                              {r.payments.map((p) => (
-                                <li key={p.id} className="flex justify-between gap-2"><span className="font-mono">{p.reference}</span><StatusBadge status={p.status} /></li>
-                              ))}
-                            </ul>
-                          </div>
-                        )}
-                        <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
-                          {r.status === 'PAID' && <ActionButton action={resendEmail.bind(null, r.id)}>Resend email</ActionButton>}
-                          {r.status === 'PENDING' && <ActionButton action={recheckPayment.bind(null, r.id)}>Re-check with Paystack</ActionButton>}
-                          {r.status === 'PENDING' && (
-                            <ActionButton action={cancelRegistration.bind(null, r.id)} className="btn-danger" confirm="Cancel this registration and release its place?">Cancel</ActionButton>
-                          )}
-                        </div>
-                      </div>
-                    </details>
-                  </td>
-                </tr>
-              </tbody>
-            );
-          })}
-        </table>
-      </div>
+      <AttendeesTable rows={attendeeRows} eventId={event.id} currency={event.currency} />
 
       <Pagination {...paging} pageSize={PAGE_SIZE} href={(page) => qs({ page: String(page) })} />
 

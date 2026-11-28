@@ -13,7 +13,7 @@ export default async function PrivacyPage() {
       <a className="back" href="/#register">Back to registration</a>
       <h1>Your registration details</h1>
       <p>
-        {host} collects your name, email, phone number, gender, birth month and day (without a year), emergency contact and optional
+        {host} collects your name, email, gender, birth month and day (without a year), and optional phone number, emergency contact and
         Instagram handle to manage {event?.name ?? 'event'} registration and event planning.
       </p>
       <p>

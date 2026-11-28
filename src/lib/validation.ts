@@ -1,7 +1,16 @@
 import { z } from 'zod';
 import { daysInMonth } from './zodiac';
 
-const phone = z.string().trim().regex(/^[+0-9 ()-]{7,25}$/, 'Enter a phone number with 7–25 characters, using numbers, spaces, +, brackets or hyphens.');
+const stripInvisible = (value: unknown) =>
+  typeof value === 'string'
+    ? value.replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, '').replace(/\u00A0/g, ' ').trim()
+    : value;
+
+const optionalContact = (max: number, label: string) =>
+  z.preprocess(
+    stripInvisible,
+    z.string().max(max, `${label} must be ${max} characters or fewer.`).optional().default(''),
+  );
 
 export const GENDERS = ['Female', 'Male', 'Non-binary', 'Self-described', 'Prefer not to say'] as const;
 
@@ -10,11 +19,11 @@ export const registrationSchema = z
     ticketTypeId: z.string().min(1, 'Choose a ticket.'),
     fullName: z.string().trim().min(2, 'Please enter your name.').max(100),
     email: z.string().trim().toLowerCase().pipe(z.email('Enter a valid email address.').max(254)),
-    phone,
+    phone: optionalContact(40, 'Phone number'),
     gender: z.enum(GENDERS, { message: 'Select your gender.' }),
     birthMonth: z.coerce.number().int().min(1).max(12),
     birthDay: z.coerce.number().int().min(1).max(31),
-    emergencyContact: phone,
+    emergencyContact: optionalContact(80, 'Emergency contact'),
     instagram: z
       .string()
       .trim()

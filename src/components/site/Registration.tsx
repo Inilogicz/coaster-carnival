@@ -15,8 +15,11 @@ import { loadPaystack, payWithPaystack, verifyPayment } from './paystack-client'
 import { makeText } from './text';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const PHONE_PATTERN = '[+0-9 ()\\-]{7,25}';
-const PHONE_TITLE = 'Enter a phone number with 7–25 characters, using numbers, spaces, +, brackets or hyphens.';
+const GUEST_TEXT_FIELDS = [
+  { key: 'fullName', label: 'Full name', type: 'text', required: true, minLength: 2, maxLength: 100 },
+  { key: 'phone', label: 'Phone number', type: 'tel', required: false, minLength: undefined, maxLength: 40 },
+  { key: 'emergencyContact', label: 'Emergency contact', type: 'tel', required: false, minLength: undefined, maxLength: 80 },
+] as const;
 
 // Unsent form answers, kept for this tab only so visiting the privacy page (or reloading) doesn't wipe them.
 const DRAFT_KEY = 'cc-registration-draft';
@@ -294,8 +297,10 @@ export function Registration({ event, hidden, external }: { event: PublicEvent; 
           </div>
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="phone">Phone Number</label>
-              <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="e.g. +234 801 234 5678" required pattern={PHONE_PATTERN} title={PHONE_TITLE} />
+              <label htmlFor="phone">
+                Phone Number <span>(optional)</span>
+              </label>
+              <input id="phone" name="phone" type="tel" autoComplete="tel" placeholder="e.g. +234 801 234 5678" maxLength={40} />
             </div>
             <div className="field">
               <label htmlFor="gender">Gender</label>
@@ -351,15 +356,15 @@ export function Registration({ event, hidden, external }: { event: PublicEvent; 
           </fieldset>
 
           <div className="field">
-            <label htmlFor="emergency">Emergency Contact</label>
+            <label htmlFor="emergency">
+              Emergency Contact <span>(optional)</span>
+            </label>
             <input
               id="emergency"
               name="emergencyContact"
               type="tel"
               placeholder="Emergency contact’s phone number"
-              required
-              pattern={PHONE_PATTERN}
-              title={PHONE_TITLE}
+              maxLength={80}
             />
             <span className="field-hint">Someone we can call if you need help at the event.</span>
           </div>
@@ -478,9 +483,9 @@ function GuestFields({ index }: { index: number }) {
       <input id={prefix + 'email'} name={prefix + 'email'} type="email" maxLength={254} placeholder="guest@example.com" />
       <p className="field-hint">We’ll send this guest their own ticket here. No verification needed. You’ll still receive all tickets at your verified email.</p>
     </div>
-    {(['fullName', 'phone', 'emergencyContact'] as const).map((key) => <div className="field" key={key}>
-      <label htmlFor={prefix + key}>{key === 'fullName' ? 'Full name' : key === 'phone' ? 'Phone number' : 'Emergency contact'}</label>
-      <input id={prefix + key} name={prefix + key} required type={key === 'fullName' ? 'text' : 'tel'} minLength={key === 'fullName' ? 2 : undefined} maxLength={key === 'fullName' ? 100 : 25} pattern={key === 'fullName' ? undefined : PHONE_PATTERN} />
+    {GUEST_TEXT_FIELDS.map(({ key, label, type, required, minLength, maxLength }) => <div className="field" key={key}>
+      <label htmlFor={prefix + key}>{label}{!required && <> <span>(optional)</span></>}</label>
+      <input id={prefix + key} name={prefix + key} required={required} type={type} minLength={minLength} maxLength={maxLength} />
     </div>)}
     <div className="field"><label htmlFor={prefix + 'gender'}>Gender</label><select id={prefix + 'gender'} name={prefix + 'gender'} required defaultValue=""><option value="">Select gender</option>{GENDERS.map((g) => <option key={g}>{g}</option>)}</select></div>
     <div className="form-grid">

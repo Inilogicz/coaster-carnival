@@ -59,7 +59,7 @@ export default async function ExternalPaymentsPage({ searchParams }: { searchPar
           <span className="text-xs font-semibold text-brand group-open:hidden">View details ↓</span><span className="hidden text-xs font-semibold text-brand group-open:inline">Close ↑</span>
         </summary>
         <div className="space-y-3 border-t border-slate-100 p-5">
-        <div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">{r.fullName}</h2><p className="text-sm">{r.email} · {r.phone}</p></div><StatusBadge status={r.status} /></div>
+        <div className="flex flex-wrap justify-between gap-3"><div><h2 className="font-bold">{r.fullName}</h2><p className="text-sm">{[r.email, r.phone].filter(Boolean).join(' · ')}</p></div><StatusBadge status={r.status} /></div>
         <p className="text-sm">{r.ticketType.name} · Expected {formatMoney(r.amount, event.currency)} · {formatDateTime(r.createdAt)}</p>
         <p className="whitespace-pre-wrap rounded bg-slate-50 p-3 text-sm">{r.externalPaymentNote}</p>
         {r.externalReceipt ? <a className="btn-secondary inline-block" href={`/api/admin/receipts/${r.id}`}>Download receipt · {r.externalReceipt.name}</a> : <p className="text-sm text-amber-700">No receipt attached (earlier submission).</p>}

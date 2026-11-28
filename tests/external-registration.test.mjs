@@ -200,3 +200,37 @@ test('analytics rejects invalid identifiers and cannot block a successful bookin
     await assert.doesNotReject(linkAnalyticsRegistration('9da31c38-2389-4a5a-97b8-76b3565d4de5', 'guest@example.com', 'EXTERNAL'));
   } finally { console.error = previous; }
 });
+
+test('registration and group booking schemas treat phone and emergency contact as optional', () => {
+  const { daysInMonth } = load('src/lib/zodiac.ts', {});
+  const { registrationSchema, bookingSchema } = load('src/lib/validation.ts', { zod: { z }, './zodiac': { daysInMonth } });
+  const base = {
+    ticketTypeId: 'ticket-1',
+    fullName: 'Ada Lovelace',
+    email: 'Ada@Example.com',
+    gender: 'Female',
+    birthMonth: '12',
+    birthDay: '10',
+    termsAccepted: 'on',
+  };
+  const omitted = registrationSchema.parse(base);
+  assert.equal(omitted.phone, '');
+  assert.equal(omitted.emergencyContact, '');
+
+  const cleaned = registrationSchema.parse({
+    ...base,
+    phone: '\u202A+234\u00A0801\u200E 234 5678\u202C',
+    emergencyContact: '  ',
+  });
+  assert.equal(cleaned.phone, '+234 801 234 5678');
+  assert.equal(cleaned.emergencyContact, '');
+
+  const group = bookingSchema.parse({
+    ...base,
+    phone: '',
+    emergencyContact: '',
+    guests: [{ fullName: 'Guest Two', gender: 'Male', birthMonth: 5, birthDay: 14, phone: '', emergencyContact: '' }],
+  });
+  assert.equal(group.guests[0].phone, '');
+  assert.equal(group.guests[0].emergencyContact, '');
+});
